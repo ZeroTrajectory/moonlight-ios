@@ -41,11 +41,23 @@ static const float POLL_RATE = 2.0f; // Poll every 2 seconds
 }
 
 - (NSArray*) getHostAddressList {
-    NSMutableArray *array = [[NSMutableArray alloc] initWithCapacity:3];
+    NSMutableArray *array = [[NSMutableArray alloc] initWithCapacity:5];
 
     if (_host.localAddress != nil) {
         [array addObject:_host.localAddress];
     }
+
+    // Natpierce is an alternate endpoint for a PC that has already been
+    // paired on the local network. Keeping it in the existing host's
+    // discovery candidates avoids the iOS restriction on adding a new
+    // non-LAN host manually.
+    NSDictionary *natpierceAddresses = [[NSUserDefaults standardUserDefaults]
+                                         dictionaryForKey:@"NatpierceRemoteAddresses"];
+    NSString *natpierceAddress = [natpierceAddresses objectForKey:_host.uuid];
+    if (natpierceAddress.length > 0) {
+        [array addObject:natpierceAddress];
+    }
+
     if (_host.address != nil) {
         [array addObject:_host.address];
     }
