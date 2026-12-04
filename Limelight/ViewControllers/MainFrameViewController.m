@@ -445,6 +445,97 @@ static NSMutableSet* hostList;
     return topController;
 }
 
+#if !TARGET_OS_TV
+- (void)configureNatpierceAddressForHost:(TemporaryHost *)host {
+    if (host.uuid.length == 0) {
+        return;
+    }
+
+    NSDictionary *savedAddresses = [[NSUserDefaults standardUserDefaults]
+                                    dictionaryForKey:@"NatpierceRemoteAddresses"];
+    NSString *savedAddress = [savedAddresses objectForKey:host.uuid];
+
+    UIAlertController *addressAlert = [UIAlertController
+        alertControllerWithTitle:@"设置皎月连远程地址"
+        message:@"请输入皎月连映射后的公网域名或 IP。若不填写端口，将默认使用 47989。请先在家中局域网完成主机配对。"
+        preferredStyle:UIAlertControllerStyleAlert];
+
+    [addressAlert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+        textField.placeholder = @"例如：game.example.com 或 game.example.com:47989";
+        textField.text = savedAddress;
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.keyboardType = UIKeyboardTypeURL;
+    }];
+
+    [addressAlert addAction:[UIAlertAction actionWithTitle:@"取消"
+                                                     style:UIAlertActionStyleCancel
+                                                   handler:nil]];
+    [addressAlert addAction:[UIAlertAction actionWithTitle:@"保存"
+                                                     style:UIAlertActionStyleDefault
+                                                   handler:^(UIAlertAction *action) {
+        NSString *input = [[addressAlert.textFields.firstObject.text trim] copy];
+        if (input.length == 0 || [input containsString:@"://"]) {
+            UIAlertController *errorAlert = [UIAlertController
+                alertControllerWithTitle:@"地址格式不正确"
+                message:@"请输入域名或 IP，可选填写端口，不要包含 http:// 或 https://。"
+                preferredStyle:UIAlertControllerStyleAlert];
+            [errorAlert addAction:[UIAlertAction actionWithTitle:@"确定"
+                                                           style:UIAlertActionStyleDefault
+                                                         handler:nil]];
+            [[self activeViewController] presentViewController:errorAlert animated:YES completion:nil];
+            return;
+        }
+
+        NSURLComponents *components = [NSURLComponents
+            componentsWithString:[@"http://" stringByAppendingString:input]];
+        if (components.host.length == 0 ||
+            (components.path.length > 0 && ![components.path isEqualToString:@"/"]) ||
+            components.query.length > 0 || components.fragment.length > 0 ||
+            components.user.length > 0 || components.password.length > 0) {
+            UIAlertController *errorAlert = [UIAlertController
+                alertControllerWithTitle:@"地址格式不正确"
+                message:@"请只填写公网域名或 IP，可选填写端口。"
+                preferredStyle:UIAlertControllerStyleAlert];
+            [errorAlert addAction:[UIAlertAction actionWithTitle:@"确定"
+                                                           style:UIAlertActionStyleDefault
+                                                         handler:nil]];
+            [[self activeViewController] presentViewController:errorAlert animated:YES completion:nil];
+            return;
+        }
+
+        NSNumber *port = components.port ?: @(47989);
+        if (port.integerValue < 1 || port.integerValue > 65535) {
+            UIAlertController *errorAlert = [UIAlertController
+                alertControllerWithTitle:@"端口不正确"
+                message:@"端口范围必须是 1 到 65535。"
+                preferredStyle:UIAlertControllerStyleAlert];
+            [errorAlert addAction:[UIAlertAction actionWithTitle:@"确定"
+                                                           style:UIAlertActionStyleDefault
+                                                         handler:nil]];
+            [[self activeViewController] presentViewController:errorAlert animated:YES completion:nil];
+            return;
+        }
+
+        NSString *hostName = components.host;
+        if ([hostName containsString:@":"] && ![hostName hasPrefix:@"["]) {
+            hostName = [NSString stringWithFormat:@"[%@]", hostName];
+        }
+        NSString *endpoint = [NSString stringWithFormat:@"%@:%@", hostName, port];
+
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        NSMutableDictionary *remoteAddresses = [[defaults dictionaryForKey:@"NatpierceRemoteAddresses"] mutableCopy];
+        if (remoteAddresses == nil) {
+            remoteAddresses = [NSMutableDictionary dictionary];
+        }
+        [remoteAddresses setObject:endpoint forKey:host.uuid];
+        [defaults setObject:remoteAddresses forKey:@"NatpierceRemoteAddresses"];
+    }]];
+
+    [[self activeViewController] presentViewController:addressAlert animated:YES completion:nil];
+}
+#endif
+
 - (void)hostLongClicked:(TemporaryHost *)host view:(UIView *)view {
     Log(LOG_D, @"Long clicked host: %@", host.name);
     NSString* message;
@@ -501,6 +592,29 @@ static NSMutableSet* hostList;
         }
 #endif
     }
+#if !TARGET_OS_TV
+    if (host.pairState == PairStatePaired && host.uuid.length > 0) {
+        [longClickAlert addAction:[UIAlertAction actionWithTitle:@"设置皎月连远程地址"
+                                                           style:UIAlertActionStyleDefault
+                                                         handler:^(UIAlertAction *action) {
+            [self configureNatpierceAddressForHost:host];
+        }]];
+
+        NSDictionary *savedAddresses = [[NSUserDefaults standardUserDefaults]
+                                         dictionaryForKey:@"NatpierceRemoteAddresses"];
+        if ([savedAddresses objectForKey:host.uuid] != nil) {
+            [longClickAlert addAction:[UIAlertAction actionWithTitle:@"清除皎月连远程地址"
+                                                               style:UIAlertActionStyleDestructive
+                                                             handler:^(UIAlertAction *action) {
+                NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+                NSMutableDictionary *remoteAddresses = [[defaults dictionaryForKey:@"NatpierceRemoteAddresses"] mutableCopy];
+                [remoteAddresses removeObjectForKey:host.uuid];
+                [defaults setObject:remoteAddresses forKey:@"NatpierceRemoteAddresses"];
+            }]];
+        }
+    }
+#endif
+
     [longClickAlert addAction:[UIAlertAction actionWithTitle:@"Test Network" style:UIAlertActionStyleDefault handler:^(UIAlertAction* action) {
         [self showLoadingFrame:^{
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
