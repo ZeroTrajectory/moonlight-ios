@@ -1,0 +1,69 @@
+name: Build Natpierce Moonlight IPA
+
+on:
+  push:
+    branches:
+      - natpierce-ios-dev
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: natpierce-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-unsigned-ipa:
+    name: Build unsigned iOS IPA
+    runs-on: macos-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout source and submodules
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build iOS device app
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Moonlight.xcodeproj \
+            -scheme Moonlight \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/NatpierceDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            PRODUCT_BUNDLE_IDENTIFIER=com.zerotrajectory.natpierce.moonlight \
+            INFOPLIST_KEY_CFBundleDisplayName="皎月连" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/NatpierceDerivedData/Build/Products/Release-iphoneos/Moonlight.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Expected app bundle not found: $APP_PATH"
+            find "$RUNNER_TEMP/NatpierceDerivedData/Build/Products" -maxdepth 3 -print || true
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/NatpierceIPA/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/NatpierceIPA/Payload/"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 皎月连" "$RUNNER_TEMP/NatpierceIPA/Payload/Moonlight.app/Info.plist" || true
+          cd "$RUNNER_TEMP/NatpierceIPA"
+          /usr/bin/zip -qry "$GITHUB_WORKSPACE/Natpierce-Moonlight-unsigned.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE/Natpierce-Moonlight-unsigned.ipa"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v7
+        with:
+          name: Natpierce-Moonlight-unsigned-IPA
+          path: Natpierce-Moonlight-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
